@@ -243,6 +243,27 @@ test("名前と slug の部分一致・公開状態で絞り込み、新しい�
   await expect(page.getByTestId("entry-search")).toHaveValue(`ALPHA ${key}`);
 });
 
+test("ナビゲーションや「戻る」で絞り込みが変わると、検索欄の表示も一致する（F-LIST-2）", async ({
+  as,
+}) => {
+  const page = await as("editor");
+  const slug = unique("sync-");
+  await createEntry(page, { slug });
+  await createEntry(page, { slug: unique("other-") });
+  await page.goto("/entries");
+  await page.getByTestId("entry-search").fill(slug);
+  await page.getByTestId("entry-status").selectOption("unpublished");
+  await expect(page).toHaveURL(new RegExp(`q=${slug}&status=unpublished`));
+  await page.getByTestId("nav-entries").click();
+  await expect(page.getByTestId("entry-row").nth(1)).toBeVisible();
+  await expect(page.getByTestId("entry-search")).toHaveValue("");
+  await expect(page.getByTestId("entry-status")).toHaveValue("all");
+  await page.goBack();
+  await expect(page.getByTestId("entry-row")).toHaveCount(1);
+  await expect(page.getByTestId("entry-search")).toHaveValue(slug);
+  await expect(page.getByTestId("entry-status")).toHaveValue("unpublished");
+});
+
 test("サーバーに接続できないときは理由を示し、入力を残す（N-5）", async ({ as, problems }) => {
   const page = await as("editor");
   const slug = unique("offline-");
@@ -283,3 +304,30 @@ test("スクリプトの読み込みが遅くても、表示直後の入力が�
   await page.getByTestId("history-target").fill(slug);
   await expect(page.getByTestId("history-row")).toHaveCount(2);
 });
+
+for (const delay of [0, 60, 300, 700])
+  test(`再読み込みの直後に「戻る」を押しても、移動先が正しく表示される（遅延 ${delay} ms、N-5）`, async ({
+    as,
+  }) => {
+    const page = await as("editor");
+    const path = await createEntry(page, { slug: unique("back-") });
+    await page.goto("/entries");
+    await expect(page.getByTestId("entry-publish")).toHaveCount(0);
+    await page.locator(`a[href="${path}"]`).first().click();
+    await expect(page.getByTestId("entry-body")).toBeEnabled();
+    await page.route("**/assets/entry.client*", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "commit" });
+    await page.waitForTimeout(delay);
+    await page.evaluate(() => history.back());
+
+    await expect(page.getByTestId("entry-list")).toHaveCount(1);
+    await expect(page.getByTestId("entry-search")).toBeEnabled();
+    await expect(page.getByTestId("entry-body")).toHaveCount(0);
+    await expect(page.getByTestId("message-error")).toHaveCount(0);
+    await expect(page).toHaveURL("/entries");
+    await page.getByTestId("nav-history").click();
+    await expect(page.getByTestId("history-list")).toBeVisible();
+  });

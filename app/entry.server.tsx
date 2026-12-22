@@ -2,7 +2,12 @@ import { PassThrough } from "node:stream";
 import { createReadableStreamFromReadable } from "@react-router/node";
 import { isbot } from "isbot";
 import { renderToPipeableStream } from "react-dom/server";
-import { type EntryContext, type HandleErrorFunction, ServerRouter } from "react-router";
+import {
+  type EntryContext,
+  type HandleErrorFunction,
+  isRouteErrorResponse,
+  ServerRouter,
+} from "react-router";
 import { getApp } from "~/services/app.server";
 import { reportError } from "~/web/report.server";
 
@@ -12,7 +17,9 @@ await getApp();
 const RENDER_TIMEOUT_MS = 6_000;
 
 export const handleError: HandleErrorFunction = (error, { request }) => {
-  if (!request.signal.aborted) reportError(error);
+  // 対応していないメソッドなど、利用者側の誤りは不具合として扱わない
+  const clientError = isRouteErrorResponse(error) && error.status < 500;
+  if (!request.signal.aborted && !clientError) reportError(error);
 };
 
 export default function handleRequest(

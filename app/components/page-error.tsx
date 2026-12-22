@@ -1,6 +1,8 @@
 import { isRouteErrorResponse, Link } from "react-router";
 
 function describe(error: unknown): string {
+  if (isRouteErrorResponse(error) && error.status === 405)
+    return "この URL は、要求された操作に対応していません";
   if (isRouteErrorResponse(error))
     return typeof error.data === "string" && error.status < 500 && error.data
       ? error.data

@@ -14,7 +14,9 @@
     "test": "vitest run",
     "format": "biome check --write .",
     "verify:spec": "node scripts/verify-spec.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:explore": "node scripts/explore.mjs",
+    "verify:all": "node scripts/verify-all.mjs"
   },
   "dependencies": {
     "@react-router/node": "^8.5.5",

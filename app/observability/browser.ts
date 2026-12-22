@@ -15,3 +15,7 @@ export function startErrorCollection(config: { dsn: string; runId: string; testS
   Sentry.setTag("run_id", config.runId);
   Sentry.setTag("test_step", config.testStep);
 }
+
+export const reportError = (error: unknown) => {
+  Sentry.captureException(error);
+};

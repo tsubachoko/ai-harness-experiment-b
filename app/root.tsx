@@ -24,6 +24,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           rel="icon"
           href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%231f4e79'/><path d='M6 4C4 4 5 8 3 8c2 0 1 4 3 4M10 4c2 0 1 4 3 4-2 0-1 4-3 4' stroke='white' fill='none'/></svg>"
         />
+        {/* サーバーが描画した URL。entry.client.tsx が、起動までに URL が変わったかを調べるのに使う */}
+        <script suppressHydrationWarning>
+          {"window.__documentUrl=location.pathname+location.search"}
+        </script>
         <Meta />
         <Links />
       </head>

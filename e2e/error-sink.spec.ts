@@ -19,5 +19,6 @@ test("ブラウザの例外が、実行 ID とテスト名付きで収集され�
     run_id: process.env.RUN_ID,
     test_step: expect.stringContaining("自己診断"),
   });
+  await expect.poll(() => problems).toEqual([`pageerror: ${SELF_TEST_ERROR}`]);
   problems.length = 0;
 });
