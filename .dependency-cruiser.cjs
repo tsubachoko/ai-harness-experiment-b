@@ -21,7 +21,9 @@ module.exports = {
       name: "services-do-not-know-http-or-ui",
       severity: "error",
       from: { path: "^app/services/", pathNot: "\\.test\\.ts$" },
-      to: { path: "^(app/(web|routes|components)/|node_modules/(react|react-dom|react-router|@react-router)/)" },
+      to: {
+        path: "^(app/(web|routes|components)/|node_modules/(react|react-dom|react-router|@react-router)/)",
+      },
     },
     {
       name: "web-does-not-know-ui-or-storage",
@@ -43,12 +45,20 @@ module.exports = {
       to: { path: "^app/storage/" },
     },
     { name: "no-circular", severity: "error", from: {}, to: { circular: true } },
-    { name: "not-to-unresolvable", severity: "error", from: {}, to: { couldNotResolve: true, pathNot: "^(\\./\\+types/|virtual:)" } },
+    {
+      name: "not-to-unresolvable",
+      severity: "error",
+      from: {},
+      to: { couldNotResolve: true, pathNot: "^(\\./\\+types/|virtual:)" },
+    },
   ],
   options: {
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     doNotFollow: { path: "node_modules" },
-    enhancedResolveOptions: { conditionNames: ["import", "node", "default"] },
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "node", "default"],
+    },
   },
 };

@@ -6,7 +6,16 @@
   "engines": {
     "node": ">=22.22.0"
   },
-  "scripts": {},
+  "scripts": {
+    "dev": "node --disable-warning=ExperimentalWarning node_modules/.bin/react-router dev",
+    "build": "react-router build",
+    "start": "node --disable-warning=ExperimentalWarning --import ./instrument.server.mjs node_modules/.bin/react-router-serve ./build/server/index.js",
+    "check": "node scripts/check.mjs",
+    "test": "vitest run",
+    "format": "biome check --write .",
+    "verify:spec": "node scripts/verify-spec.mjs",
+    "test:e2e": "playwright test"
+  },
   "dependencies": {
     "@react-router/node": "^8.5.5",
     "@react-router/serve": "^8.5.5",

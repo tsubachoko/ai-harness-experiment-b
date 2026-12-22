@@ -4,6 +4,7 @@
     "e2e/**/*",
     "bombadil/**/*",
     "scripts/**/*",
+    "*.mjs",
     "*.config.ts",
     ".react-router/types/**/*"
   ],
