@@ -1,0 +1,7 @@
+node_modules/
+data/
+dist/
+build/
+.react-router/
+*.log
+.claude/stop-guard.count
