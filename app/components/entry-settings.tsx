@@ -1,6 +1,6 @@
 import type { EntrySettings } from "~/core/types";
 
-/** 公開設定・出力形式・エンベロープの入力。 */
+/** 出力形式・エンベロープの入力。 */
 export function SettingsFields({
   value,
   onChange,
@@ -10,20 +10,6 @@ export function SettingsFields({
 }) {
   return (
     <>
-      <div className="check">
-        {/* チェックを外した状態も送るため、先に OFF の値を置く */}
-        <input type="hidden" name="published" value="false" />
-        <input
-          type="checkbox"
-          id="published"
-          name="published"
-          value="true"
-          data-testid="entry-publish"
-          checked={value.published}
-          onChange={(e) => onChange({ ...value, published: e.target.checked })}
-        />
-        <label htmlFor="published">公開する</label>
-      </div>
       <div className="field">
         <label htmlFor="outputFormat">出力形式</label>
         <select
@@ -43,6 +29,7 @@ export function SettingsFields({
         </select>
       </div>
       <div className="check">
+        {/* チェックを外した状態も送るため、先に OFF の値を置く */}
         <input type="hidden" name="outputEnvelope" value="false" />
         <input
           type="checkbox"

@@ -20,13 +20,13 @@ export async function createApp(dataDir: string, now: () => Date = () => new Dat
   const initialUsers = await Promise.all(
     INITIAL_USERS.map(async (user) => ({ ...user, hash: await hashPassword(user.password) })),
   );
+  const startedAt = now().toISOString();
   const seed = (db: Database) => {
     const users = createUserStore(db);
-    const createdAt = now().toISOString();
     for (const { username, role, hash } of initialUsers)
-      users.insert({ username, role, active: true, createdAt }, hash);
+      users.insert({ username, role, active: true, createdAt: startedAt }, hash);
   };
-  const db = openDatabase(dataDir, seed);
+  const db = openDatabase(dataDir, startedAt, seed);
   const ctx = createContext(db, now);
   return {
     auth: createAuthService(ctx),

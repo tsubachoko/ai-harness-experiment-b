@@ -11,7 +11,7 @@ export const clientAction = ({ serverAction }: Route.ClientActionArgs) =>
   guardNetwork(serverAction);
 
 export default function EntryHistory({ loaderData, actionData, params }: Route.ComponentProps) {
-  const { items, total, page, pages, canRestore } = loaderData;
+  const { items, total, page, pages, restorable } = loaderData;
   const slug = items[0]?.target;
   return (
     <>
@@ -26,7 +26,7 @@ export default function EntryHistory({ loaderData, actionData, params }: Route.C
       </div>
       <NoticeArea notices={[actionData?.notice]} />
       <p className="count">{total} 件</p>
-      <HistoryList items={items} canRestore={canRestore} />
+      <HistoryList items={items} restorable={restorable} />
       <Pagination page={page} pages={pages} params={{}} />
     </>
   );

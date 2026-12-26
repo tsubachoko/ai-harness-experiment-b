@@ -1,10 +1,12 @@
 import {
   type Change,
+  ENTRY_OPERATIONS,
   type EntryOperation,
   type EntryRecord,
   type HistoryFilter,
   type HistoryItem,
   type HistoryPage,
+  LEGACY_OWNER,
   TARGET_TYPES,
   type TargetType,
   type UserOperation,
@@ -12,7 +14,6 @@ import {
 import type { Database } from "./database.server";
 import { integer, nullableText, oneOf, type Row, text } from "./rows.server";
 
-const ENTRY_OPERATIONS = ["create", "update", "delete", "restore"] as const;
 const ALL_OPERATIONS = [...ENTRY_OPERATIONS, "role", "activate", "deactivate", "password"] as const;
 
 /** 一覧に載せる値の長さ。本文は 1 件で最大 1 MB あるため、全文は詳細画面で読む。 */
@@ -63,6 +64,12 @@ export function createHistoryStore(db: Database) {
   const entryRecords = db.prepare(
     "SELECT * FROM history WHERE target_type = 'entry' AND target_id = ? AND id <= ? ORDER BY id",
   );
+  // 削除の記録では after が null になるため、最後に担当者だった人は before に残る
+  const lastOwner = db.prepare(`
+    SELECT coalesce(c.after, c.before) AS owner
+    FROM history h JOIN history_change c ON c.history_id = h.id
+    WHERE h.target_type = 'entry' AND h.target_id = ? AND c.field = 'owner'
+    ORDER BY h.id DESC LIMIT 1`);
   const FILTER = `
     FROM history WHERE (:type IS NULL OR target_type = :type)
       AND (:targetId IS NULL OR target_id = :targetId)
@@ -129,6 +136,11 @@ export function createHistoryStore(db: Database) {
       };
     },
     actors: (): string[] => actors.all().map((row) => text(row, "actor")),
+    /** 最後の担当者。削除済みのエントリでは、削除された時点の担当者。 */
+    lastOwner(entryId: number): string {
+      const row = lastOwner.get(entryId);
+      return row ? text(row, "owner") : LEGACY_OWNER;
+    },
     /** エントリの履歴を古い順に 1 件ずつ読む。`until` の履歴までを対象にする。 */
     *entryRecords(entryId: number, until = Number.MAX_SAFE_INTEGER): Generator<EntryRecord> {
       for (const row of entryRecords.iterate(entryId, until)) {

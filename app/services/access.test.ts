@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createApp } from "./app.server";
+import { inspectData } from "./inspect";
 import { createTestApp, outcome, type TestApp } from "./test-app";
 
 let app: TestApp;
@@ -19,36 +20,64 @@ const setUser = (token: string, name: string, change: Record<string, string>) =>
 };
 
 describe("認可はすべての操作で強制される", () => {
+  // 期待値は、admin・担当の editor・担当でない editor・viewer の順。担当者は editor で、version は 1
   const operations: [string, (token: string | null) => unknown, string][] = [
-    ["一覧", (t) => app.entries.list(t, "", "all"), "ok ok ok"],
-    ["閲覧", (t) => app.entries.get(t, 1), "ok ok ok"],
-    ["履歴", (t) => app.history.list(t, everything, 1), "ok ok ok"],
-    ["履歴の詳細", (t) => app.history.get(t, 1), "ok ok ok"],
+    ["一覧", (t) => app.entries.list(t), "ok ok ok ok"],
+    ["閲覧", (t) => app.entries.get(t, 1), "ok ok ok ok"],
+    ["履歴", (t) => app.history.list(t, everything, 1), "ok ok ok ok"],
+    ["履歴の詳細", (t) => app.history.get(t, 1), "ok ok ok ok"],
+    ["作成", (t) => app.entries.create(t, {}), "validation validation validation forbidden"],
+    ["作成画面", (t) => app.entries.assertCanCreate(t), "ok ok ok forbidden"],
     [
-      "作成",
-      (t) => app.entries.create(t, { ...entry, slug: `x-${t?.length}-1` }),
-      "ok ? forbidden",
+      "更新",
+      (t) => app.entries.update(t, 1, "0", entry),
+      "validation validation forbidden forbidden",
     ],
-    ["作成画面", (t) => app.entries.assertCanCreate(t), "ok ok forbidden"],
-    ["更新", (t) => app.entries.update(t, 1, "0", entry), "validation validation forbidden"],
-    ["設定", (t) => app.entries.updateSettings(t, 1, "0", {}), "validation validation forbidden"],
-    ["復元", (t) => app.entries.restore(t, 1), "ok ok forbidden"],
-    ["削除", (t) => app.entries.remove(t, 99), "notFound notFound forbidden"],
-    ["ユーザー一覧", (t) => app.users.list(t), "ok forbidden forbidden"],
-    ["ユーザー閲覧", (t) => app.users.get(t, 1), "ok forbidden forbidden"],
-    ["ユーザー作成", (t) => app.users.create(t, {}), "validation forbidden forbidden"],
-    ["ユーザー作成画面", (t) => app.users.assertCanCreate(t), "ok forbidden forbidden"],
-    ["ユーザー更新", (t) => app.users.update(t, 1, "0", {}), "validation forbidden forbidden"],
+    [
+      "設定",
+      (t) => app.entries.updateSettings(t, 1, "0", {}),
+      "validation validation forbidden forbidden",
+    ],
+    ["公開", (t) => app.entries.publish(t, 1, "1"), "ok ok forbidden forbidden"],
+    ["非公開", (t) => app.entries.unpublish(t, 1), "ok ok forbidden forbidden"],
+    ["復元", (t) => app.entries.restore(t, 1), "ok ok forbidden forbidden"],
+    ["削除", (t) => app.entries.remove(t, 1), "ok ok forbidden forbidden"],
+    [
+      "無いエントリの削除",
+      (t) => app.entries.remove(t, 99),
+      "notFound notFound notFound forbidden",
+    ],
+    ["担当者の候補", (t) => app.entries.ownerCandidates(t), "ok forbidden forbidden forbidden"],
+    [
+      "担当者の変更",
+      (t) => app.entries.assignOwner(t, 1, "admin"),
+      "ok forbidden forbidden forbidden",
+    ],
+    ["ユーザー一覧", (t) => app.users.list(t), "ok forbidden forbidden forbidden"],
+    ["ユーザー閲覧", (t) => app.users.get(t, 1), "ok forbidden forbidden forbidden"],
+    ["ユーザー作成", (t) => app.users.create(t, {}), "validation forbidden forbidden forbidden"],
+    ["ユーザー作成画面", (t) => app.users.assertCanCreate(t), "ok forbidden forbidden forbidden"],
+    [
+      "ユーザー更新",
+      (t) => app.users.update(t, 1, "0", {}),
+      "validation forbidden forbidden forbidden",
+    ],
   ];
   test.each(operations)("%s", async (_, run, expected) => {
-    app.entries.create(app.admin, entry);
+    app.entries.create(app.editor, entry);
+    await app.users.create(app.admin, bob);
+    const other = await app.auth.login("bob", "password");
+    // 拒否されるはずの操作を先に試し、許可された操作で状態が変わる前に確かめる
     const actual: string[] = [];
-    for (const token of [app.admin, app.editor, app.viewer])
-      actual.push(await outcome(() => run(token)));
-    // 作成は admin が同じ slug を先に使うため、editor は重複で拒否される
-    expect(actual).toEqual(expected.replace("?", "validation").split(" "));
+    for (const token of [app.viewer, other, app.editor, app.admin]) {
+      const latest = app.history.list(app.admin, everything, 1).items[0];
+      if (latest?.operation === "delete") app.entries.restore(app.admin, latest.id);
+      actual.unshift(await outcome(() => run(token)));
+    }
+    expect(actual).toEqual(expected.split(" "));
     expect(await outcome(() => run(null))).toBe("unauthenticated");
     expect(await outcome(() => run("でたらめ"))).toBe("unauthenticated");
+    expect(inspectData(app.dir).problems).toEqual([]);
   });
 });
 
@@ -61,7 +90,7 @@ describe("ログイン", () => {
   test("ログアウトしたセッションは使えない", async () => {
     app.auth.logout(app.viewer);
     expect(app.auth.currentUser(app.viewer)).toBeNull();
-    expect(await outcome(() => app.entries.list(app.viewer, "", "all"))).toBe("unauthenticated");
+    expect(await outcome(() => app.entries.list(app.viewer))).toBe("unauthenticated");
   });
   test("無効化で直ちに締め出され、再び有効にしても古いセッションは使えない", async () => {
     await setUser(app.admin, "editor", { active: "false" });
@@ -154,7 +183,7 @@ test("再起動しても、データ・セッション・変更したパスワ�
   await setUser(app.admin, "viewer", { password: "changed-pass" });
   app.close();
   const reopened = await createApp(app.dir);
-  expect(reopened.entries.list(app.viewer, "", "all").total).toBe(1);
+  expect(reopened.entries.list(app.viewer).total).toBe(1);
   await expect(reopened.auth.login("viewer", "viewer1234")).rejects.toThrow();
   await reopened.auth.login("viewer", "changed-pass");
   reopened.close();

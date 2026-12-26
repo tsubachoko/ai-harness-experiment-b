@@ -12,13 +12,19 @@ const OPERATION_LABELS: Record<HistoryItem["operation"], string> = {
   activate: "有効化",
   deactivate: "無効化",
   password: "パスワード変更",
+  publish: "公開",
+  unpublish: "非公開",
+  owner: "担当者変更",
+  migrate: "データ移行",
 };
 const FIELD_LABELS: Record<string, string> = {
   name: "名前",
   slug: "slug",
   description: "説明",
   body: "本文",
-  published: "公開",
+  published: "公開（旧設定）",
+  publishedVersion: "公開版の version",
+  owner: "担当者",
   outputFormat: "出力形式",
   outputEnvelope: "エンベロープ",
   role: "ロール",
@@ -38,6 +44,12 @@ export function HistorySummary({ item }: { item: HistoryItem }) {
       {item.restoredVersion !== null && (
         <span>（version {item.restoredVersion} の内容に復元）</span>
       )}
+      {item.operation === "owner" &&
+        item.changes.map((change) => (
+          <span key={change.field}>
+            （{change.before} → {change.after}）
+          </span>
+        ))}
       <span>操作者: {item.actor}</span>
     </p>
   );
@@ -94,7 +106,14 @@ function ChangeValue({ value }: { value: string | null }) {
 const restoreLabel = (item: HistoryItem) =>
   item.operation === "delete" ? "削除前の内容に復元" : "この内容に復元";
 
-export function HistoryList({ items, canRestore }: { items: HistoryItem[]; canRestore: boolean }) {
+export function HistoryList({
+  items,
+  restorable,
+}: {
+  items: HistoryItem[];
+  /** 復元の操作を表示するエントリの ID。 */
+  restorable: number[];
+}) {
   const busy = useNavigation().state !== "idle";
   if (items.length === 0)
     return (
@@ -108,7 +127,7 @@ export function HistoryList({ items, canRestore }: { items: HistoryItem[]; canRe
         <li key={item.id} className="panel" data-testid="history-row">
           <div className="history-head">
             <HistorySummary item={item} />
-            {canRestore && item.targetType === "entry" && (
+            {item.targetType === "entry" && restorable.includes(item.targetId) && (
               <Form method="post" replace>
                 <input type="hidden" name="historyId" value={item.id} />
                 <button

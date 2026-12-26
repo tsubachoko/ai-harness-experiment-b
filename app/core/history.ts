@@ -3,7 +3,17 @@ import { type Entry, type EntryContent, OUTPUT_FORMATS } from "./types";
 export const TARGET_TYPES = ["entry", "user"] as const;
 export type TargetType = (typeof TARGET_TYPES)[number];
 
-export type EntryOperation = "create" | "update" | "delete" | "restore";
+export const ENTRY_OPERATIONS = [
+  "create",
+  "update",
+  "delete",
+  "restore",
+  "publish",
+  "unpublish",
+  "owner",
+  "migrate",
+] as const;
+export type EntryOperation = (typeof ENTRY_OPERATIONS)[number];
 export type UserOperation = "create" | "role" | "activate" | "deactivate" | "password";
 
 /** 属性 1 つの変更。値は文字列にして記録し、存在しない側は null。 */
@@ -41,49 +51,65 @@ export type HistoryFilter = {
   actor: string | null;
 };
 
-export const CONTENT_FIELDS = [
+/** 履歴に変更前後の値を残す属性。日時・更新者・version は履歴そのものから分かる。 */
+type Recorded = EntryContent & Pick<Entry, "publishedVersion" | "owner">;
+const RECORDED_FIELDS = [
   "name",
   "slug",
   "description",
   "body",
-  "published",
   "outputFormat",
   "outputEnvelope",
-] as const satisfies readonly (keyof EntryContent)[];
+  "publishedVersion",
+  "owner",
+] as const satisfies readonly (keyof Recorded)[];
 
 /** 変更前後の差分。片方が null なら全属性を記録する（作成・削除・削除済みからの復元）。 */
-export function diffContent(before: EntryContent | null, after: EntryContent | null): Change[] {
-  return CONTENT_FIELDS.map((field) => ({
+export function diffEntry(before: Recorded | null, after: Recorded | null): Change[] {
+  const recorded = (entry: Recorded | null, field: keyof Recorded) => {
+    const value = entry?.[field] ?? null;
+    return value === null ? null : String(value);
+  };
+  return RECORDED_FIELDS.map((field) => ({
     field,
-    before: before ? String(before[field]) : null,
-    after: after ? String(after[field]) : null,
+    before: recorded(before, field),
+    after: recorded(after, field),
   })).filter((change) => change.before !== change.after);
 }
 
 /** 履歴から求めたエントリ。削除後も最後の内容を保持し、復元に使う。 */
 export type Replayed = { entry: Entry; deleted: boolean };
 
-const BLANK: EntryContent = {
+/** 担当者を持たなかった旧仕様のエントリの担当者（N-7）。 */
+export const LEGACY_OWNER = "admin";
+
+const BLANK: Recorded = {
   name: "",
   slug: "",
   description: "",
   body: "",
-  published: false,
   outputFormat: "pretty",
   outputEnvelope: false,
+  publishedVersion: null,
+  // 新しい履歴は作成時に必ず担当者を記録するため、これが残るのは旧仕様の履歴だけ
+  owner: LEGACY_OWNER,
 };
 
-function withChange(content: EntryContent, { field, after }: Change): EntryContent {
+function withChange(content: Recorded, { field, after }: Change): Recorded {
+  if (field === "publishedVersion")
+    return { ...content, publishedVersion: after === null ? null : Number(after) };
+  // 旧仕様の公開設定。移行の記録（migrate）が publishedVersion に置き換える
+  if (field === "published") return content;
   if (after === null) return content;
   switch (field) {
     case "name":
     case "slug":
     case "description":
     case "body":
+    case "owner":
       return { ...content, [field]: after };
-    case "published":
     case "outputEnvelope":
-      return { ...content, [field]: after === "true" };
+      return { ...content, outputEnvelope: after === "true" };
     case "outputFormat":
       return { ...content, outputFormat: OUTPUT_FORMATS.find((f) => f === after) ?? "pretty" };
     default:
@@ -91,10 +117,14 @@ function withChange(content: EntryContent, { field, after }: Change): EntryConte
   }
 }
 
+/** 内容を保存し、version を増やす操作。それ以外は更新日時と更新者を変えない。 */
+const SAVES_CONTENT: ReadonlySet<EntryOperation> = new Set(["create", "update", "restore"]);
+
 export function applyRecord(state: Replayed | null, record: EntryRecord): Replayed {
   if (record.operation === "delete") {
     if (!state) throw new Error("作成されていないエントリの削除が履歴にあります");
-    return { ...state, deleted: true };
+    // 削除されたエントリは公開中ではない（F-PUB-5）。担当者は復元の可否に使うため残す
+    return { entry: { ...state.entry, publishedVersion: null }, deleted: true };
   }
   const { id, createdAt, version, updatedAt, updatedBy, ...content } = state?.entry ?? {
     ...BLANK,
@@ -104,14 +134,15 @@ export function applyRecord(state: Replayed | null, record: EntryRecord): Replay
     updatedAt: record.at,
     updatedBy: record.actor,
   };
+  const saves = SAVES_CONTENT.has(record.operation);
   return {
     entry: {
       ...record.changes.reduce(withChange, content),
       id,
       createdAt,
       version: record.version,
-      updatedAt: record.at,
-      updatedBy: record.actor,
+      updatedAt: saves ? record.at : updatedAt,
+      updatedBy: saves ? record.actor : updatedBy,
     },
     deleted: false,
   };
@@ -125,10 +156,10 @@ export function replay(records: Iterable<EntryRecord>): Replayed | null {
 }
 
 /**
- * 過去の内容に復元したときの新しい内容（F-HIST-4）。slug と公開設定は復元の対象ではない。
- * 削除済みエントリは、意図しない再公開を避けるため非公開で戻す。
+ * 過去の内容に復元したときの新しい状態（F-HIST-4）。slug・公開状態・担当者は復元の対象ではない。
+ * 削除済みエントリは非公開で戻し、復元した人を担当者にする（F-PUB-6、F-OWN-7）。
  */
-export function restoredContent(past: Entry, current: Replayed): EntryContent {
+export function restoredEntry(past: Entry, current: Replayed, actor: string): Recorded {
   return {
     name: past.name,
     description: past.description,
@@ -136,6 +167,7 @@ export function restoredContent(past: Entry, current: Replayed): EntryContent {
     outputFormat: past.outputFormat,
     outputEnvelope: past.outputEnvelope,
     slug: current.entry.slug,
-    published: current.deleted ? false : current.entry.published,
+    publishedVersion: current.entry.publishedVersion,
+    owner: current.deleted ? actor : current.entry.owner,
   };
 }

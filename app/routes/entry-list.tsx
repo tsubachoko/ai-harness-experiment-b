@@ -2,9 +2,11 @@ import { data, Form, Link } from "react-router";
 import { DateTime } from "~/components/date-time";
 import { useAutoSubmit } from "~/components/hooks";
 import { NoticeArea } from "~/components/notice";
+import { PublicStateBadge, STATE_LABELS } from "~/components/public-state";
 import { ReadyFieldset } from "~/components/ready-fieldset";
-import { type PublishFilter, parsePublishFilter } from "~/core/listing";
+import { parseStateFilter, STATE_FILTERS } from "~/core/listing";
 import { can } from "~/core/permissions";
+import { publicState } from "~/core/publication";
 import { takeFlash } from "~/web/cookies.server";
 import { runLoader } from "~/web/http.server";
 import type { Route } from "./+types/entry-list";
@@ -12,22 +14,19 @@ import type { Route } from "./+types/entry-list";
 export const loader = (args: Route.LoaderArgs) =>
   runLoader(args, ({ app, token }) => {
     const query = args.url.searchParams.get("q") ?? "";
-    const status = parsePublishFilter(args.url.searchParams.get("status"));
-    const result = app.entries.list(token, query, status);
+    const state = parseStateFilter(args.url.searchParams.get("state"));
+    const mine = args.url.searchParams.get("mine") === "1";
+    const result = app.entries.list(token, { query, state, mine });
     const role = app.auth.currentUser(token)?.role;
     const canCreate = role !== undefined && can(role, "entry:create");
     const { flash, headers } = takeFlash(args.request);
-    return data({ ...result, query, status, canCreate, flash }, { headers });
+    return data({ ...result, query, state, mine, canCreate, flash }, { headers });
   });
 
-const STATUS_LABELS: Record<PublishFilter, string> = {
-  all: "すべて",
-  published: "公開のみ",
-  unpublished: "非公開のみ",
-};
+const FILTER_LABELS = { all: "すべて", ...STATE_LABELS };
 
 export default function EntryList({ loaderData }: Route.ComponentProps) {
-  const { entries, total, query, status, canCreate, flash } = loaderData;
+  const { entries, total, query, state, mine, canCreate, flash } = loaderData;
   return (
     <>
       <title>エントリ一覧 | JSON CMS</title>
@@ -47,14 +46,25 @@ export default function EntryList({ loaderData }: Route.ComponentProps) {
             <input id="q" name="q" type="search" defaultValue={query} data-testid="entry-search" />
           </div>
           <div className="field">
-            <label htmlFor="status">公開状態</label>
-            <select id="status" name="status" defaultValue={status} data-testid="entry-status">
-              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+            <label htmlFor="state">公開状態</label>
+            <select id="state" name="state" defaultValue={state} data-testid="entry-state-filter">
+              {STATE_FILTERS.map((value) => (
                 <option key={value} value={value}>
-                  {label}
+                  {FILTER_LABELS[value]}
                 </option>
               ))}
             </select>
+          </div>
+          <div className="check">
+            <input
+              type="checkbox"
+              id="mine"
+              name="mine"
+              value="1"
+              defaultChecked={mine}
+              data-testid="entry-mine"
+            />
+            <label htmlFor="mine">自分の担当のみ</label>
           </div>
           <button type="submit">絞り込む</button>
         </ReadyFieldset>
@@ -76,6 +86,7 @@ export default function EntryList({ loaderData }: Route.ComponentProps) {
                 <th scope="col">名前</th>
                 <th scope="col">slug</th>
                 <th scope="col">公開状態</th>
+                <th scope="col">担当者</th>
                 <th scope="col">更新日時</th>
                 <th scope="col">更新者</th>
               </tr>
@@ -87,6 +98,8 @@ export default function EntryList({ loaderData }: Route.ComponentProps) {
                   className="linked"
                   data-testid="entry-row"
                   data-slug={entry.slug}
+                  data-state={publicState(entry)}
+                  data-owner={entry.owner}
                 >
                   <th scope="row">
                     <Link to={`/entries/${entry.id}`}>{entry.name}</Link>
@@ -95,10 +108,9 @@ export default function EntryList({ loaderData }: Route.ComponentProps) {
                     <code>{entry.slug}</code>
                   </td>
                   <td>
-                    <span className={`badge ${entry.published ? "on" : "off"}`}>
-                      {entry.published ? "公開" : "非公開"}
-                    </span>
+                    <PublicStateBadge entry={entry} />
                   </td>
+                  <td>{entry.owner}</td>
                   <td>
                     <DateTime iso={entry.updatedAt} />
                   </td>
