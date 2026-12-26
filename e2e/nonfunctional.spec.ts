@@ -1,13 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import { replay } from "~/core/history";
 import { createApp } from "~/services/app.server";
+import { inspectData } from "~/services/inspect";
 import { createEntryStore } from "~/storage/entries.server";
-import { createHistoryStore } from "~/storage/history.server";
 import { expect, test } from "./fixtures";
 
 /** テストごとに独立したサーバー。`npm start` と同じ手順で起動する。 */
@@ -69,7 +68,7 @@ class Server {
   }
 }
 
-test("書き込み中に強制終了しても、完了した操作は残り、不完全なデータは残らない（N-1、F-HIST-6）", async () => {
+test("書き込み中に強制終了しても、完了した操作は残り、不完全なデータは残らない（N-1、F-HIST-6、F-PUB-3）", async () => {
   const server = new Server(3101);
   try {
     await server.start();
@@ -78,6 +77,7 @@ test("書き込み中に強制終了しても、完了した操作は残り、�
     for (const id of ids)
       await server.post("/entries/new", cookie, { name: "k", slug: `k-${id}`, body: "1" });
     const acknowledged = new Map(ids.map((id) => [id, 1]));
+    const published = new Map(ids.map((id) => [id, 0]));
 
     for (const runFor of [120, 250, 400]) {
       let running = true;
@@ -91,8 +91,17 @@ test("書き込み中に強制終了しても、完了した操作は残り、�
             (r) => r.status === 200,
             () => false,
           );
-          if (ok) acknowledged.set(id, version + 1);
-          else break;
+          if (!ok) break;
+          acknowledged.set(id, version + 1);
+          // 保存と公開を交互に行い、公開の途中でも止まるようにする
+          const done = await server
+            .post(`/entries/${id}`, cookie, { intent: "publish", version: String(version + 1) })
+            .then(
+              (r) => r.status === 200,
+              () => false,
+            );
+          if (!done) break;
+          published.set(id, version + 1);
         }
       });
       await sleep(runFor);
@@ -102,15 +111,17 @@ test("書き込み中に強制終了しても、完了した操作は残り、�
       await server.start();
 
       const db = new DatabaseSync(path.join(server.dir, "cms.sqlite"), { readOnly: true });
-      expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+      expect(inspectData(server.dir).problems).toEqual([]);
       for (const id of ids) {
         const entry = createEntryStore(db).find(id);
         const lastSeen = acknowledged.get(id) ?? 0;
         // 応答を受け取る前に止まった最後の 1 件は、保存されていてもいなくてもよい
         expect([lastSeen, lastSeen + 1]).toContain(entry?.version);
         if (entry && entry.version > 1) expect(JSON.parse(entry.body).version).toBe(entry.version);
-        expect(replay(createHistoryStore(db).entryRecords(id))?.entry).toEqual(entry);
+        const lastPublished = published.get(id) ?? 0;
+        expect([lastPublished, lastPublished + 1]).toContain(entry?.publishedVersion ?? 0);
         acknowledged.set(id, entry?.version ?? 0);
+        published.set(id, entry?.publishedVersion ?? 0);
       }
       db.close();
     }
@@ -139,12 +150,16 @@ test("500 件・履歴 5000 件でも、起動 10 秒以内、一覧と検索 2 
     const body = JSON.stringify({ items: Array.from({ length: 40 }, (_, i) => `項目 ${i}`) });
     const input = (i: number) => ({ name: `エントリ ${i}`, slug: `load-${i}`, body });
     const ids = Array.from({ length: 500 }, (_, i) => app.entries.create(token, input(i)).id);
-    for (let version = 1; version < 10; version++)
-      for (const [i, id] of ids.entries())
+    // 1 件につき作成 1・更新 8・公開 1 の 10 操作。偶数番目は、公開した後にもう 1 度更新する
+    for (let version = 1; version < 9; version++)
+      for (const [i, id] of ids.entries()) {
+        if (version === 8 && i % 2 === 0) app.entries.publish(token, id, "8");
         app.entries.update(token, id, String(version), {
           ...input(i),
           description: `第 ${version} 版`,
         });
+        if (version === 8 && i % 2 === 1) app.entries.publish(token, id, "9");
+      }
     app.close();
     measured["起動（500 件・履歴 5000 件）"] = await server.start();
 
@@ -167,8 +182,14 @@ test("500 件・履歴 5000 件でも、起動 10 秒以内、一覧と検索 2 
       await expect(rows).toHaveCount(11);
     });
     await time("公開状態の絞り込み", async () => {
-      await page.getByTestId("entry-status").selectOption("published");
-      await expect(rows).toHaveCount(0);
+      await page.getByTestId("entry-search").fill("");
+      await page.getByTestId("entry-state-filter").selectOption("stale");
+      await expect(rows).toHaveCount(250);
+    });
+    await time("担当者の絞り込み", async () => {
+      await page.getByTestId("entry-state-filter").selectOption("all");
+      await page.getByTestId("entry-mine").check();
+      await expect(rows).toHaveCount(500);
     });
     await time("変更履歴", async () => {
       await page.goto(`${server.origin}/history`);
@@ -187,4 +208,40 @@ test("500 件・履歴 5000 件でも、起動 10 秒以内、一覧と検索 2 
   console.log(`\n計測 ${summary.join(" / ")}`);
   for (const [label, ms] of Object.entries(measured))
     expect(ms, label).toBeLessThan(label.startsWith("起動") ? 10_000 : 2_000);
+});
+
+test("旧版で作ったデータで起動しても、公開 URL の応答が変わらず、以後も操作できる（N-7）", async () => {
+  const server = new Server(3103);
+  try {
+    copyFileSync("fixtures/v1/cms.sqlite", path.join(server.dir, "cms.sqlite"));
+    const recorded: Record<string, { status: number; type: string; body: string }> = JSON.parse(
+      readFileSync("fixtures/v1/responses.json", "utf8"),
+    );
+    // 起動のたびに移行が試みられても、結果は変わらない
+    for (let boot = 0; boot < 2; boot++) {
+      await server.start();
+      for (const [slug, expected] of Object.entries(recorded)) {
+        const response = await fetch(`${server.origin}/api/public/${slug}`);
+        expect({
+          status: response.status,
+          type: response.headers.get("content-type"),
+          body: await response.text(),
+        }).toEqual(expected);
+      }
+      expect(inspectData(server.dir)).toEqual({ problems: [], entries: 7, published: 5 });
+      if (boot === 0) await server.kill();
+    }
+    const admin = await server.login("admin");
+    const input = { name: "n", slug: "plain", body: '"新版"' };
+    const operations = [
+      { intent: "save", version: "2", ...input },
+      { intent: "publish", version: "3" },
+    ];
+    for (const form of operations)
+      expect((await server.post("/entries/1", admin, form)).status).toBe(200);
+    expect(await (await fetch(`${server.origin}/api/public/plain`)).text()).toBe('"新版"');
+    expect(inspectData(server.dir).problems).toEqual([]);
+  } finally {
+    await server.dispose();
+  }
 });

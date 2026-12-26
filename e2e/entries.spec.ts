@@ -1,8 +1,11 @@
 import {
   createEntry,
+  entryRow,
   expect,
   expectError,
+  expectState,
   expectSuccess,
+  operate,
   publicUrl,
   test,
   unique,
@@ -18,19 +21,25 @@ test("作成すると、一覧と編集画面に反映される（F-ENTRY-1、F-
   await page.getByTestId("entry-description").fill("説明\n2 行目");
   await page.getByTestId("entry-body").fill('{"a":[1,2]}');
   await page.getByTestId("output-format").selectOption("minified");
-  await page.getByTestId("entry-publish").check();
+  await expect(page.getByTestId("entry-publish")).toHaveCount(0);
   await page.getByTestId("entry-save").click();
   await expectSuccess(page, "作成しました");
   await expect(page.getByTestId("entry-version")).toHaveText("1");
   await expect(page.getByTestId("entry-description")).toHaveValue("説明\n2 行目");
+  await expectState(page, "unpublished");
+  expect((await page.request.get(publicUrl(slug))).status()).toBe(404);
+  await page.getByTestId("entry-publish").click();
+  await expectSuccess(page, "公開しました");
   expect(await (await page.request.get(publicUrl(slug))).text()).toBe('{"a":[1,2]}');
 
   await page.getByTestId("nav-entries").click();
-  const row = page.locator(`[data-testid="entry-row"][data-slug="${slug}"]`);
+  const row = entryRow(page, slug);
   await expect(row).toContainText("新しいエントリ");
   await expect(row).toContainText(slug);
-  await expect(row).toContainText("公開");
-  await expect(row).toContainText("editor");
+  await expect(row).toContainText("公開中");
+  await expect(row).toHaveAttribute("data-state", "published");
+  await expect(row).toHaveAttribute("data-owner", "editor");
+  await expect(row.getByRole("cell", { name: "editor" })).toHaveCount(2);
   await expect(row).toContainText(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/);
 });
 
@@ -89,7 +98,7 @@ test("全属性を編集でき、保存のたびに version が増える（F-ENT
   const page = await as("editor");
   const slug = unique("edit-");
   const renamed = `${slug}-2`;
-  await page.goto(await createEntry(page, { slug, published: "true" }));
+  await page.goto(await createEntry(page, { slug, published: true }));
   await page.getByTestId("entry-name").fill("改名");
   await page.getByTestId("entry-slug").fill(renamed);
   await page.getByTestId("entry-description").fill("新しい説明");
@@ -100,7 +109,11 @@ test("全属性を編集でき、保存のたびに version が増える（F-ENT
   await page.getByTestId("entry-body").fill("[4]");
   await page.getByTestId("entry-save").click();
   await expectSuccess(page, "version 3");
+  // slug は直ちに変わり、本文は公開するまで変わらない
   expect((await page.request.get(publicUrl(slug))).status()).toBe(404);
+  expect(await (await page.request.get(publicUrl(renamed))).json()).toEqual({});
+  await page.getByTestId("entry-publish").click();
+  await expectSuccess(page, "公開しました（version 3）");
   expect(await (await page.request.get(publicUrl(renamed))).json()).toEqual([4]);
   await page.reload();
   await expect(page.getByTestId("entry-name")).toHaveValue("改名");
@@ -108,12 +121,12 @@ test("全属性を編集でき、保存のたびに version が増える（F-ENT
   await expect(page.getByTestId("entry-version")).toHaveText("3");
 });
 
-test("他者が先に更新していたら、保存も設定変更も競合として拒否する（F-ENTRY-3）", async ({
+test("他者が先に更新していたら、保存・設定変更・公開を競合として拒否する（F-ENTRY-3、F-PUB-4）", async ({
   as,
 }) => {
   const [first, second] = await Promise.all([as("admin"), as("editor")]);
   const slug = unique("conflict-");
-  const path = await createEntry(first, { slug });
+  const path = await createEntry(second, { slug });
   await Promise.all([first.goto(path), second.goto(path)]);
   await first.getByTestId("entry-name").fill("先の変更");
   await first.getByTestId("entry-save").click();
@@ -126,9 +139,12 @@ test("他者が先に更新していたら、保存も設定変更も競合と�
     await expectError(second, "競合");
     await expect(second.getByTestId("entry-save")).toBeEnabled();
   }
-  await second.getByTestId("entry-publish").click();
+  await second.getByTestId("output-format").selectOption("minified");
   await expectError(second, "競合");
-  await expect(second.getByTestId("entry-publish")).not.toBeChecked();
+  await expect(second.getByTestId("output-format")).toHaveValue("pretty");
+  await second.getByTestId("entry-publish").click();
+  await expectError(second, "公開しませんでした");
+  await expectState(second, "unpublished");
   await expect(second.getByTestId("entry-name")).toHaveValue("後の変更");
   expect((await second.request.get(publicUrl(slug))).status()).toBe(404);
 
@@ -144,7 +160,7 @@ test("削除は確認を挟み、公開もやめるが、slug は再利用でき
 }) => {
   const page = await as("editor");
   const slug = unique("del-");
-  await page.goto(await createEntry(page, { slug, published: "true" }));
+  await page.goto(await createEntry(page, { slug, published: true }));
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByTestId("entry-delete").click();
   expect((await page.request.get(publicUrl(slug))).status()).toBe(200);
@@ -159,7 +175,7 @@ test("削除は確認を挟み、公開もやめるが、slug は再利用でき
   await createEntry(page, { slug });
 });
 
-test("公開・形式・エンベロープの変更は、保存ボタンなしで直ちに反映される（F-ENTRY-6）", async ({
+test("形式・エンベロープの変更は、保存も公開もせずに直ちに反映される（F-ENTRY-6、2.1）", async ({
   as,
 }) => {
   const page = await as("editor");
@@ -174,24 +190,25 @@ test("公開・形式・エンベロープの変更は、保存ボタンなし�
     expect(response.headers()["content-type"]).toContain("application/json");
     return response.text();
   };
-  await page.getByTestId("entry-publish").check();
-  await expectSuccess(page, "version 2");
+  await page.getByTestId("entry-publish").click();
+  await expectSuccess(page, "version 1");
   expect(await fetchText()).toBe(
     '{\n  "b": 1.0,\n  "a": [\n    12345678901234567890,\n    {}\n  ]\n}',
   );
   await page.getByTestId("output-format").selectOption("minified");
-  await expectSuccess(page, "version 3");
+  await expectSuccess(page, "version 2");
   expect(await fetchText()).toBe('{"b":1.0,"a":[12345678901234567890,{}]}');
   await page.getByTestId("output-envelope").check();
-  await expectSuccess(page, "version 4");
+  await expectSuccess(page, "version 3");
   const enveloped = await fetchText();
   expect(enveloped).toMatch(
-    new RegExp(`^\\{"slug":"${slug}","version":4,"updatedAt":"[^"]+Z","data":\\{"b":1\\.0,`),
+    new RegExp(`^\\{"slug":"${slug}","version":1,"updatedAt":"[^"]+Z","data":\\{"b":1\\.0,`),
   );
   await page.getByTestId("output-format").selectOption("pretty");
-  await expectSuccess(page, "version 5");
-  expect(await fetchText()).toContain('\n  "version": 5,\n');
-  await page.getByTestId("entry-publish").uncheck();
+  await expectSuccess(page, "version 4");
+  // エンベロープの version は公開版のもの
+  expect(await fetchText()).toContain('\n  "version": 1,\n');
+  await page.getByTestId("entry-unpublish").click();
   await expectSuccess(page, "非公開");
   expect((await page.request.get(publicUrl(slug))).status()).toBe(404);
 });
@@ -201,42 +218,65 @@ test("設定を続けて素早く変え、すぐ保存しても、自分自身�
 }) => {
   const page = await as("editor");
   const slug = unique("fast-");
-  await page.goto(await createEntry(page, { slug }));
+  await page.goto(await createEntry(page, { slug, published: true }));
   await page.route("**/*.data*", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     await route.continue();
   });
-  await page.getByTestId("entry-publish").check();
   await page.getByTestId("output-envelope").check();
   await page.getByTestId("output-format").selectOption("minified");
   await page.getByTestId("entry-body").fill('"最後"');
   await page.getByTestId("entry-save").click();
   await expectSuccess(page, "保存しました");
+  await page.getByTestId("entry-publish").click();
+  await expectSuccess(page, "公開しました");
   expect(await (await page.request.get(publicUrl(slug))).text()).toMatch(/^\{"slug".*"最後"\}$/);
 });
 
-test("名前と slug の部分一致・公開状態で絞り込み、新しい順に並べる（F-LIST-2〜4）", async ({
+test("名前と slug の部分一致・公開状態・担当者で絞り込み、新しい順に並べる（F-LIST-2〜4、F-OWN-6）", async ({
   as,
 }) => {
-  const page = await as("editor");
+  const [page, admin] = await Promise.all([as("editor"), as("admin")]);
   const key = unique("find");
-  await createEntry(page, { slug: `${key}-1`, name: `Alpha ${key}`, published: "true" });
+  await createEntry(page, { slug: `${key}-1`, name: `Alpha ${key}`, published: true });
   await createEntry(page, { slug: `${key}-2`, name: `beta ${key}` });
-  await createEntry(page, { slug: `x-${key}`, name: "Gamma" });
+  const stale = await createEntry(admin, { slug: `x-${key}`, name: "Gamma", published: true });
+  await operate(admin, stale, {
+    intent: "save",
+    version: "1",
+    name: "Gamma",
+    slug: `x-${key}`,
+    body: "2",
+  });
   await page.goto("/entries");
   const slugs = () =>
     page.getByTestId("entry-row").evaluateAll((rows) => rows.map((r) => r.dataset.slug));
 
   await page.getByTestId("entry-search").fill(key.toUpperCase());
   await expect.poll(slugs).toEqual([`x-${key}`, `${key}-2`, `${key}-1`]);
-  await page.getByTestId("entry-status").selectOption("published");
+  const state = page.getByTestId("entry-state-filter");
+  await expect(state.locator("option")).toHaveText([
+    "すべて",
+    "非公開",
+    "公開中",
+    "未公開の変更あり",
+  ]);
+  await state.selectOption("published");
   await expect.poll(slugs).toEqual([`${key}-1`]);
-  await page.getByTestId("entry-status").selectOption("unpublished");
-  await expect.poll(slugs).toEqual([`x-${key}`, `${key}-2`]);
+  await state.selectOption("stale");
+  await expect.poll(slugs).toEqual([`x-${key}`]);
+  await page.getByTestId("entry-mine").check();
+  await expect.poll(slugs).toEqual([]);
+  await state.selectOption("all");
+  await expect.poll(slugs).toEqual([`${key}-2`, `${key}-1`]);
+  await state.selectOption("unpublished");
+  await expect.poll(slugs).toEqual([`${key}-2`]);
+  await page.getByTestId("entry-mine").uncheck();
+  await expect(page).not.toHaveURL(/mine/);
   await page.getByTestId("entry-search").fill(`ALPHA ${key}`);
   await expect.poll(slugs).toEqual([]);
   await expect(page.getByTestId("entry-list")).toContainText("一致するエントリはありません");
-  await page.getByTestId("entry-status").selectOption("all");
+  await state.selectOption("all");
   await page.getByTestId("entry-search").press("Enter");
   await expect.poll(slugs).toEqual([`${key}-1`]);
   await page.reload();
@@ -252,16 +292,19 @@ test("ナビゲーションや「戻る」で絞り込みが変わると、検�
   await createEntry(page, { slug: unique("other-") });
   await page.goto("/entries");
   await page.getByTestId("entry-search").fill(slug);
-  await page.getByTestId("entry-status").selectOption("unpublished");
-  await expect(page).toHaveURL(new RegExp(`q=${slug}&status=unpublished`));
+  await page.getByTestId("entry-state-filter").selectOption("unpublished");
+  await page.getByTestId("entry-mine").check();
+  await expect(page).toHaveURL(new RegExp(`q=${slug}&state=unpublished&mine=1`));
   await page.getByTestId("nav-entries").click();
   await expect(page.getByTestId("entry-row").nth(1)).toBeVisible();
   await expect(page.getByTestId("entry-search")).toHaveValue("");
-  await expect(page.getByTestId("entry-status")).toHaveValue("all");
+  await expect(page.getByTestId("entry-state-filter")).toHaveValue("all");
+  await expect(page.getByTestId("entry-mine")).not.toBeChecked();
   await page.goBack();
   await expect(page.getByTestId("entry-row")).toHaveCount(1);
   await expect(page.getByTestId("entry-search")).toHaveValue(slug);
-  await expect(page.getByTestId("entry-status")).toHaveValue("unpublished");
+  await expect(page.getByTestId("entry-state-filter")).toHaveValue("unpublished");
+  await expect(page.getByTestId("entry-mine")).toBeChecked();
 });
 
 test("サーバーに接続できないときは理由を示し、入力を残す（N-5）", async ({ as, problems }) => {

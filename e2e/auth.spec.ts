@@ -4,6 +4,7 @@ import {
   createUser,
   expect,
   expectError,
+  expectState,
   expectSuccess,
   test,
   unique,
@@ -112,10 +113,13 @@ test("ロールごとに、できない操作を画面に出さない（F-AUTH-5
       "entry-save",
       "entry-delete",
       "entry-publish",
+      "entry-unpublish",
       "output-format",
       "output-envelope",
     ])
       await expect(page.getByTestId(id)).toHaveCount(canEdit ? 1 : 0);
+    await expect(page.getByTestId("entry-owner")).toHaveCount(canManage ? 1 : 0);
+    await expectState(page, "unpublished");
     if (!canEdit) await expect(page.getByTestId("entry-name")).not.toBeEditable();
     await page.getByTestId("entry-history").click();
     await expect(page.getByTestId("history-row")).toHaveCount(1);
@@ -151,9 +155,18 @@ test("画面から送られた更新リクエストを、権限のないロー�
   await admin.getByTestId("entry-body").fill("1");
   await admin.getByTestId("entry-save").click();
   await expectSuccess(admin, "作成しました");
-  label = "公開設定";
-  await admin.getByTestId("entry-publish").check();
+  label = "公開";
+  await admin.getByTestId("entry-publish").click();
+  await expectSuccess(admin, "公開しました");
+  label = "非公開";
+  await admin.getByTestId("entry-unpublish").click();
+  await expectSuccess(admin, "非公開にしました");
+  label = "出力設定";
+  await admin.getByTestId("output-format").selectOption("minified");
   await expectSuccess(admin, "反映しました");
+  label = "担当者変更";
+  await admin.getByTestId("entry-owner").selectOption("editor");
+  await expectSuccess(admin, "担当者を editor に変更しました");
   label = "保存";
   await admin.getByTestId("entry-save").click();
   await expectSuccess(admin, "保存しました");
@@ -181,7 +194,10 @@ test("画面から送られた更新リクエストを、権限のないロー�
   await expectSuccess(admin, "保存しました");
   expect(captured.map((c) => c.label)).toEqual([
     "作成",
-    "公開設定",
+    "公開",
+    "非公開",
+    "出力設定",
+    "担当者変更",
     "保存",
     "復元",
     "削除",
