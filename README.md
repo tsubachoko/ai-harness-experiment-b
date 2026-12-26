@@ -78,10 +78,10 @@ npm run format     # 整形と import の整理
 | --- | --- | --- |
 | `npm run check` | 型・Lint・層の依存・ユニットテストを並列実行。コミット前に必ず通す | 約 8 秒 |
 | `npm run test` | ユニットテストだけ | 約 5 秒 |
-| `npm run verify:spec` | `spec/` の Quint モデルの不変条件を検査 | 約 40 秒 |
+| `npm run verify:spec` | `spec/` の Quint モデルの不変条件を検査 | 約 25 秒 |
 | `npm run test:e2e` | Playwright。強制終了後の復旧、旧データの移行、500 件・履歴 5000 件での性能も含む。要ビルド | 約 30 秒 |
 | `npm run test:explore` | 3 ロールの探索テスト（Bombadil）。要ビルド。時間は `EXPLORE_TIME=180s` のように変えられる | 約 65 秒 |
-| `npm run verify:all` | 上記すべてとビルド | 約 100 秒 |
+| `npm run verify:all` | 上記すべてとビルド | 約 90 秒 |
 
 - 事前に `npx playwright install chromium` でブラウザを入れておきます。E2E は `CHROME_PATH`、探索テストは `HEADLESS_SHELL_PATH` で実行ファイルを指定することもできます。
 - 使用するポート: E2E は 3100〜3103 と 9998、探索テストは 3111〜3113 と 9997、`legacy-data.mjs` は 3121。
