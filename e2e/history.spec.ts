@@ -3,6 +3,7 @@ import {
   createUser,
   expect,
   expectError,
+  expectState,
   expectSuccess,
   publicUrl,
   test,
@@ -57,7 +58,7 @@ test("種別・識別子・操作者で絞り込める（F-HIST-2）", async ({ 
 test("過去の内容に復元すると、新しい version として残る（F-HIST-4）", async ({ as }) => {
   const page = await as("editor");
   const slug = unique("restore-");
-  const path = await createEntry(page, { slug, name: "最初", body: "1", published: "true" });
+  const path = await createEntry(page, { slug, name: "最初", body: "1", published: true });
   await page.goto(path);
   await page.getByTestId("entry-name").fill("次");
   await page.getByTestId("entry-body").fill("2");
@@ -66,12 +67,13 @@ test("過去の内容に復元すると、新しい version として残る（F-
   await page.getByTestId("entry-history").click();
   await page.getByTestId("history-row").last().getByTestId("history-restore").click();
   await expectSuccess(page, "version 1 の内容に復元し、version 3 として保存");
-  await expect(page.getByTestId("history-row")).toHaveCount(3);
+  await expect(page.getByTestId("history-row")).toHaveCount(4);
   await expect(page.getByTestId("history-row").first()).toContainText("復元");
-  expect(await (await page.request.get(publicUrl(slug))).text()).toBe("1");
   await page.goto(path);
   await expect(page.getByTestId("entry-name")).toHaveValue("最初");
   await expect(page.getByTestId("entry-version")).toHaveText("3");
+  // 公開状態は変えない。公開中の version 1 と本文が同じでも、version が進んだので stale（F-PUB-6）
+  await expectState(page, "stale");
 });
 
 test("削除済みを全体の履歴から復元でき、slug が再利用されていれば拒否する（F-HIST-4）", async ({
@@ -79,7 +81,7 @@ test("削除済みを全体の履歴から復元でき、slug が再利用され
 }) => {
   const page = await as("editor");
   const slug = unique("gone-");
-  const path = await createEntry(page, { slug, name: "消した内容", published: "true" });
+  const path = await createEntry(page, { slug, name: "消した内容", published: true });
   await page.request.post(path, { form: { intent: "delete" } });
   const other = await createEntry(page, { slug, name: "後から来た" });
   await page.goto(`/history?target=${slug}`);
@@ -95,7 +97,7 @@ test("削除済みを全体の履歴から復元でき、slug が再利用され
     .last()
     .getByTestId("history-restore")
     .click();
-  await expectSuccess(page, "非公開の状態で戻しています");
+  await expectSuccess(page, "非公開の状態で戻し");
   await page.goto(path);
   await expect(page.getByTestId("entry-name")).toHaveValue("消した内容");
   await expect(page.getByTestId("entry-version")).toHaveText("2");

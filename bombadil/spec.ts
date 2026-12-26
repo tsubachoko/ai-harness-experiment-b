@@ -45,21 +45,36 @@ const page = extract(({ document }) => {
     results: count("message-error") + count("message-success"),
     disabledButtons: document.querySelectorAll("button:disabled").length,
     links: document.querySelectorAll("a[href]").length,
-    editControls: ["entry-new", "entry-save", "entry-delete", "entry-publish", "history-restore"]
+    editControls: [
+      ...["entry-new", "entry-save", "entry-delete", "entry-publish", "entry-unpublish"],
+      ...["output-format", "output-envelope", "entry-owner", "history-restore"],
+    ]
       .map(count)
       .reduce((a, b) => a + b, 0),
+    ownerSelect: count("entry-owner"),
+    deleteButton: count("entry-delete"),
+    owner: /担当者 ([a-z0-9_]+)/.exec(text('[data-testid="entry-meta"]'))?.[1] ?? "",
+    publicState:
+      document.querySelector('[data-testid="entry-public-state"]')?.getAttribute("data-state") ??
+      "",
+    canUnpublish: document.querySelector('[data-testid="entry-unpublish"]:enabled') !== null,
     navUsers: count("nav-users"),
     version: text('[data-testid="entry-version"]'),
     listCount: text(".count"),
     slugs: [...document.querySelectorAll('[data-testid="entry-row"]')].map(
       (row) => row.getAttribute("data-slug") ?? "",
     ),
+    rowStates: [...document.querySelectorAll('[data-testid="entry-row"]')].map(
+      (row) => row.getAttribute("data-state") ?? "",
+    ),
   };
 });
 
 const clicked = (testId: string) => {
   const action = lastAction.current;
-  return action !== null && isAction(action, "Click") && action.Click.fingerprint.testId === testId;
+  if (action === null) return false;
+  if (isAction(action, "Custom")) return action.Custom.args[0] === testId;
+  return isAction(action, "Click") && action.Click.fingerprint.testId === testId;
 };
 
 // ---- 性質 ----
@@ -85,6 +100,23 @@ export const onlyAdminManagesUsers = always(
   () => page.current.role === "admin" || page.current.navUsers === 0,
 );
 
+/** F-OWN-2、F-OWN-3: editor が変更できるのは自分の担当だけ。担当者の選択は admin だけに出す。 */
+export const onlyOwnersEdit = always(
+  () =>
+    page.current.role === "admin" ||
+    (page.current.ownerSelect === 0 &&
+      (page.current.deleteButton === 0 || page.current.owner === page.current.role)),
+);
+
+/** 変更書 3.1: 公開状態は 3 つのどれかで、非公開のものを非公開にする操作は使えない。 */
+const STATES = ["unpublished", "published", "stale"];
+export const publicStateIsConsistent = always(
+  () =>
+    page.current.rowStates.every((state) => STATES.includes(state)) &&
+    (page.current.version === "" || STATES.includes(page.current.publicState)) &&
+    !(page.current.publicState === "unpublished" && page.current.canUnpublish),
+);
+
 /** F-AUTH-4 */
 export const logoutLeadsToLogin = always(
   now(() => clicked("logout")).implies(
@@ -92,9 +124,10 @@ export const logoutLeadsToLogin = always(
   ),
 );
 
-/** N-5: 保存すると必ず結果を示す。 */
+/** N-5、F-PUB-7: 保存・公開・非公開は必ず結果を示す。 */
+const OPERATIONS = ["entry-save", "user-save", "entry-publish", "entry-unpublish"];
 export const saveShowsResult = always(
-  now(() => clicked("entry-save") || clicked("user-save")).implies(
+  now(() => OPERATIONS.some(clicked)).implies(
     eventually(() => page.current.results > 0).within(10, "seconds"),
   ),
 );
@@ -179,10 +212,32 @@ const typing = weighted([
   [1, inputs],
 ]).when(mayType);
 
+/**
+ * ログイン画面では「戻る」を選ばない。再ログインの直後に戻ると chrome-error: のページへ移ることがあり、
+ * そこからは Bombadil が「戻る」だけを繰り返して、二度とアプリへ戻らない（worklog #26。原因は未特定）。
+ * ログアウト後の「戻る」は E2E の auth.spec.ts で確かめる。
+ */
+const navigating = navigation.when(() => page.current.loginForm === 0);
+
+/** 公開と非公開。画面には他の操作が多く、ランダムなクリックだけではほとんど届かない。 */
+const press = registerCustomAction("press", async (document, _window, testId: string) => {
+  // 一覧の行は、中のリンクを押す
+  const target = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  (target?.querySelector<HTMLElement>("a") ?? target)?.click();
+});
+const publishing = actions(() => [
+  ...(page.current.publicState && page.current.deleteButton ? [press("entry-publish")] : []),
+  ...(page.current.canUnpublish ? [press("entry-unpublish")] : []),
+]);
+/** 一覧の行を開く。編集画面に入る機会を増やす。 */
+const openEntry = actions(() => (page.current.entryList > 0 ? [press("entry-row")] : []));
+
 export const explore = weighted([
   [6, clicks],
   [6, typing],
   [2, reLogin],
-  [1, navigation],
+  [2, publishing],
+  [1, openEntry],
+  [1, navigating],
   [1, waitOnce],
 ]);

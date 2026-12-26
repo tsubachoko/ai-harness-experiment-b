@@ -5,6 +5,7 @@ import {
   expect,
   expectError,
   expectSuccess,
+  operate,
   publicUrl,
   test,
   unique,
@@ -23,7 +24,13 @@ test("主要な画面に、重大なアクセシビリティ違反がない（N-
   const [admin, viewer, guest] = await Promise.all([as("admin"), as("viewer"), anonymous()]);
   await guest.goto("/login");
   await expectAccessible(guest, "ログイン");
-  const path = await createEntry(admin, { slug: unique("axe-"), published: "true" });
+  const slug = unique("axe-");
+  const path = await createEntry(admin, { slug, published: true });
+  await createEntry(admin, { slug: unique("axe-"), published: true });
+  // 3 つの公開状態と、担当者変更の履歴をすべて画面に出す
+  await operate(admin, path, { intent: "save", version: "1", name: slug, slug, body: "2" });
+  await operate(admin, path, { intent: "owner", owner: "editor" });
+  await operate(admin, path, { intent: "owner", owner: "admin" });
   for (const url of [
     "/entries",
     "/entries/new",
@@ -41,6 +48,10 @@ test("主要な画面に、重大なアクセシビリティ違反がない（N-
   }
   await viewer.goto(path);
   await expectAccessible(viewer, "閲覧");
+  const editor = await as("editor");
+  await editor.goto(path);
+  await expect(editor.getByTestId("entry-readonly-reason")).toBeVisible();
+  await expectAccessible(editor, "他人の担当の閲覧");
   await admin.goto("/entries/new");
   await admin.getByTestId("entry-save").click();
   await expectError(admin, "必須");
@@ -84,11 +95,15 @@ test("ログインからエントリの作成・公開・復元・削除まで�
   await expectSuccess(page, "作成しました");
   await tabTo("entry-publish");
   await page.keyboard.press("Space");
-  await expectSuccess(page, "反映しました");
+  await expectSuccess(page, "公開しました");
   expect((await page.request.get(publicUrl(slug))).status()).toBe(200);
+  await tabTo("entry-unpublish");
+  await page.keyboard.press("Enter");
+  await expectSuccess(page, "非公開にしました");
+  await page.keyboard.press("Home");
   await tabTo("entry-history");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("history-row")).toHaveCount(2);
+  await expect(page.getByTestId("history-row")).toHaveCount(3);
   await tabTo("history-restore");
   await page.keyboard.press("Enter");
   await expectSuccess(page, "復元し");

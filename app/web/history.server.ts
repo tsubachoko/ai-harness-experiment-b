@@ -1,6 +1,5 @@
 import { AppError } from "~/core/errors";
 import { type HistoryFilter, TARGET_TYPES } from "~/core/history";
-import { can } from "~/core/permissions";
 import { parseId, runAction, runLoader, success } from "./http.server";
 
 type Args = { request: Request; url: URL };
@@ -24,8 +23,7 @@ export const loadHistory = (args: Args, entryParam: string | null) =>
     const result = app.history.list(token, filter, page >= 1 && page < 1e9 ? page : 1);
     if (entryId && result.total === 0)
       throw new AppError("notFound", "このエントリの履歴は見つかりません");
-    const role = app.auth.currentUser(token)?.role ?? "viewer";
-    return { ...result, query, canRestore: can(role, "entry:restore") };
+    return { ...result, query };
   });
 
 export const restoreFromHistory = (args: Args) =>
@@ -37,7 +35,7 @@ export const restoreFromHistory = (args: Args) =>
     return {
       ok: true as const,
       notice: success(
-        `「${entry.slug}」を version ${restoredVersion} の内容に復元し、version ${entry.version} として保存しました${wasDeleted ? "。削除済みだったため、非公開の状態で戻しています" : ""}`,
+        `「${entry.slug}」を version ${restoredVersion} の内容に復元し、version ${entry.version} として保存しました${wasDeleted ? `。削除済みだったため、非公開の状態で戻し、担当者を ${entry.owner} にしました` : ""}`,
       ),
     };
   });

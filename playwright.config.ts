@@ -23,6 +23,8 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "off",
+    // 無い要素の操作をテストの制限時間まで待つと、失敗の多い実行が何倍も長くなる
+    actionTimeout: 10_000,
     launchOptions: {
       args: ["--no-sandbox"],
       ...(chrome && existsSync(chrome) ? { executablePath: chrome } : {}),

@@ -17,7 +17,9 @@ const DELAY_MS = 150;
 function showQuery(form: HTMLFormElement, search: string) {
   const params = new URLSearchParams(search);
   for (const element of form.elements) {
-    if (element instanceof HTMLInputElement) element.value = params.get(element.name) ?? "";
+    if (element instanceof HTMLInputElement && element.type === "checkbox")
+      element.checked = params.get(element.name) === element.value;
+    else if (element instanceof HTMLInputElement) element.value = params.get(element.name) ?? "";
     if (element instanceof HTMLSelectElement)
       element.value = params.get(element.name) ?? element.options[0]?.value ?? "";
   }

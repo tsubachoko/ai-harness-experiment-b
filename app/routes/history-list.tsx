@@ -13,7 +13,7 @@ export const clientAction = ({ serverAction }: Route.ClientActionArgs) =>
   guardNetwork(serverAction);
 
 export default function HistoryPage({ loaderData, actionData }: Route.ComponentProps) {
-  const { items, total, page, pages, actors, query, canRestore } = loaderData;
+  const { items, total, page, pages, actors, query, restorable } = loaderData;
   return (
     <>
       <title>変更履歴 | JSON CMS</title>
@@ -57,7 +57,7 @@ export default function HistoryPage({ loaderData, actionData }: Route.ComponentP
       <p className="count" role="status">
         {total} 件
       </p>
-      <HistoryList items={items} canRestore={canRestore} />
+      <HistoryList items={items} restorable={restorable} />
       <Pagination page={page} pages={pages} params={query} />
     </>
   );

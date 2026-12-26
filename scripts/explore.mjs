@@ -35,6 +35,8 @@ if (!chrome)
 
 /** 効かないクリックがこの回数続いたら、操作できない状態で止まっていたとみなす。 */
 const MAX_DEAD_CLICKS = 60;
+/** アプリの外にいた状態がこの割合を超えたら、探索できていなかったとみなす。 */
+const MAX_OUTSIDE = 0.1;
 
 /** @type {import("node:child_process").ChildProcess[]} */
 const children = [];
@@ -97,6 +99,12 @@ async function explore(role, port) {
   for (let i = 1; i <= 3; i++)
     await post("/entries/new", editor, { name: `種 ${i}`, slug: `seed-${i}`, body: `[${i}]` });
   await post("/entries/3", editor, { intent: "delete" });
+  // 3 つの公開状態と、担当でないエントリがそろった状態から始める
+  await post("/entries/1", editor, { intent: "publish", version: "1" });
+  await post("/entries/2", editor, { intent: "publish", version: "1" });
+  await post("/entries/2", editor, { intent: "settings", version: "1", outputFormat: "minified" });
+  const admin = await login("admin");
+  await post("/entries/new", admin, { name: "他人の担当", slug: "seed-admin", body: "4" });
 
   const trace = path.join(runs, `${role}.bin`);
   const args = ["bombadil", "browser", "test", "--chrome-variant", "headless-shell"];
@@ -125,12 +133,14 @@ async function explore(role, port) {
 /** 探索が狙った画面や結果に到達したかを数える。到達していない性質は、確かめたことにならない。 */
 /** @param {any[]} states */
 function reached(states) {
-  const counts = { 成功表示: 0, エラー表示: 0, 編集画面: 0, ログアウト: 0 };
+  const counts = { 成功表示: 0, エラー表示: 0, 編集画面: 0, 公開: 0, stale: 0, ログアウト: 0 };
   for (const { metadata } of states) {
     const page = metadata.snapshots?.find((/** @type {any} */ s) => s.name === "page")?.value;
     if (page?.success) counts.成功表示 += 1;
     if (page?.error) counts.エラー表示 += 1;
     if (page?.version) counts.編集画面 += 1;
+    if (/公開しました|非公開に/.test(page?.success ?? "")) counts.公開 += 1;
+    if (page?.publicState === "stale") counts.stale += 1;
     if (metadata.action?.Click?.fingerprint?.test_id === "logout") counts.ログアウト += 1;
   }
   return counts;
@@ -154,6 +164,11 @@ function longestDeadClicks(states) {
   }
   return longest;
 }
+
+/** アプリの外にいた状態の数。外にいる間は何も確かめていない。 */
+/** @param {any[]} states */
+const outside = (states) =>
+  states.filter(({ metadata }) => !/^https?:/.test(metadata.state.url)).length;
 
 /** 違反した性質と、直前の操作を示す。 */
 /** @param {any[]} states */
@@ -181,13 +196,16 @@ try {
     const { errors, transactions } = readEvents(errorFile, runId);
     const deadClicks = longestDeadClicks(states);
     const alive = deadClicks < MAX_DEAD_CLICKS;
-    const ok = code === 0 && errors.length === 0 && transactions > 0 && alive;
+    const away = outside(states);
+    const inside = away <= states.length * MAX_OUTSIDE;
+    const ok = code === 0 && errors.length === 0 && transactions > 0 && alive && inside;
     failed ||= !ok;
     console.log(
       `${ok ? "OK  " : "FAIL"} ${role}: ${states.length} 状態、終了コード ${code}、実行時エラー ${errors.length} 件（トランザクション ${transactions} 件）  ${trace}`,
     );
     console.log(`     到達した状態: ${JSON.stringify(reached(states))}`);
     console.log(`     効かないクリックの連続: 最大 ${deadClicks} 回${alive ? "" : "（操作不能）"}`);
+    console.log(`     アプリの外にいた状態: ${away} 件${inside ? "" : "（探索できていない）"}`);
     const found = violations(states);
     // 1 つの不具合が続けて数百件になることがあるため、性質ごとに最初の 1 件だけを詳しく示す
     for (const property of new Set(found.map((violation) => violation.property))) {

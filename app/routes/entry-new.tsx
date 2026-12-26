@@ -39,7 +39,8 @@ export default function EntryNew({ actionData }: Route.ComponentProps) {
             <EntryFields values={{}} notice={actionData?.notice} />
           </div>
           <aside className="panel">
-            <h2>公開と出力</h2>
+            <h2>出力</h2>
+            <p className="hint">作成した時点では非公開です。作成後の画面で公開できます。</p>
             <SettingsFields value={settings} onChange={setSettings} />
           </aside>
           <div className="actions">

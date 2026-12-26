@@ -14,7 +14,6 @@ export type EntryInput = {
   slug: string;
   description?: string;
   body?: string;
-  published?: string;
   outputFormat?: string;
   outputEnvelope?: string;
 };
@@ -68,15 +67,32 @@ export const test = base.extend<Fixtures & { problems: string[] }>({
   },
 });
 
+/** 画面を介さずに、エントリの編集画面への操作を送る。 */
+export async function operate(page: Page, path: string, form: Record<string, string>) {
+  const response = await page.request.post(path, { form, maxRedirects: 0 });
+  expect(response.status(), JSON.stringify(form)).toBe(form.intent === "delete" ? 302 : 200);
+}
+
 /** 画面を介さずにエントリを作り、編集画面の URL を返す。 */
-export async function createEntry(page: Page, entry: EntryInput): Promise<string> {
+export async function createEntry(
+  page: Page,
+  { published = false, ...entry }: EntryInput & { published?: boolean },
+): Promise<string> {
   const response = await page.request.post("/entries/new", {
     form: { name: entry.slug, body: "{}", description: "", ...entry },
     maxRedirects: 0,
   });
   expect(response.status()).toBe(302);
-  return response.headers().location ?? "";
+  const path = response.headers().location ?? "";
+  if (published) await operate(page, path, { intent: "publish", version: "1" });
+  return path;
 }
+
+/** 公開状態の表示を確かめる。 */
+export const expectState = (page: Page, state: "unpublished" | "published" | "stale") =>
+  expect(page.getByTestId("entry-public-state")).toHaveAttribute("data-state", state);
+export const entryRow = (page: Page, slug: string) =>
+  page.locator(`[data-testid="entry-row"][data-slug="${slug}"]`);
 
 export async function createUser(admin: Page, role: RoleName) {
   const user = { username: unique("u_").replace("-", "_").padEnd(3, "0"), password: "password-1" };

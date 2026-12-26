@@ -160,6 +160,18 @@ pre,
   }
 }
 
+.side {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.publication {
+  display: grid;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
 .contents {
   display: contents;
 }
@@ -346,11 +358,13 @@ button.ghost:hover:not(:disabled) {
 }
 
 td .badge,
+.publication .badge,
 .history-summary .badge {
   margin-left: 0;
 }
 
-.badge.on,
+.badge.state-published,
+.badge.op-publish,
 .badge.op-create,
 .badge.op-activate {
   color: var(--good);
@@ -363,6 +377,12 @@ td .badge,
   background: var(--bad-soft);
 }
 
+.badge.state-stale {
+  color: #7a4a00;
+  background: #fdf0d5;
+}
+
+.badge.op-owner,
 .badge.op-update,
 .badge.op-restore {
   color: var(--accent);

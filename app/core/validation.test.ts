@@ -46,11 +46,11 @@ describe("validateEntry", () => {
   });
 
   test("すべての違反をまとめて返す", () => {
-    expect(invalidFields(validateEntry({ published: "yes", outputFormat: "xml" }))).toEqual([
+    expect(invalidFields(validateEntry({ outputEnvelope: "yes", outputFormat: "xml" }))).toEqual([
       "name",
       "slug",
       "body",
-      "published",
+      "outputEnvelope",
       "outputFormat",
     ]);
   });
@@ -64,7 +64,6 @@ describe("validateEntry", () => {
         slug: "a",
         description: "",
         body: "[\n1]",
-        published: false,
         outputFormat: "pretty",
         outputEnvelope: false,
       },
@@ -73,7 +72,7 @@ describe("validateEntry", () => {
 });
 
 test("validateSettings は送られなかった項目を保つ", () => {
-  const current = { published: true, outputFormat: "minified", outputEnvelope: true } as const;
+  const current = { outputFormat: "minified", outputEnvelope: true } as const;
   expect(validateSettings({ outputEnvelope: "false" }, current)).toEqual({
     ok: true,
     value: { ...current, outputEnvelope: false },

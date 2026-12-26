@@ -73,8 +73,6 @@ export function validateSettings(
   current: EntrySettings,
 ): Validated<EntrySettings> {
   const problems: Problem[] = [];
-  const published = parseBoolean(raw.published, current.published);
-  if (published === null) problems.push({ field: "published", message: "公開設定の値が不正です" });
   const outputEnvelope = parseBoolean(raw.outputEnvelope, current.outputEnvelope);
   if (outputEnvelope === null)
     problems.push({ field: "outputEnvelope", message: "エンベロープの値が不正です" });
@@ -87,7 +85,6 @@ export function validateSettings(
     });
   return finish(
     {
-      published: published ?? current.published,
       outputEnvelope: outputEnvelope ?? current.outputEnvelope,
       outputFormat: outputFormat ?? current.outputFormat,
     },
@@ -96,7 +93,6 @@ export function validateSettings(
 }
 
 export const DEFAULT_SETTINGS: EntrySettings = {
-  published: false,
   outputFormat: "pretty",
   outputEnvelope: false,
 };

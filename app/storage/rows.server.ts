@@ -18,6 +18,10 @@ export function integer(row: Row, column: string): number {
   return value;
 }
 
+export function nullableInteger(row: Row, column: string): number | null {
+  return row[column] === null ? null : integer(row, column);
+}
+
 export function oneOf<T extends string>(row: Row, column: string, options: readonly T[]): T {
   const value = options.find((option) => option === row[column]);
   if (value === undefined) throw new Error(`${column} の値が不正です: ${row[column]}`);

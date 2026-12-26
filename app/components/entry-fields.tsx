@@ -32,7 +32,7 @@ export function EntryFields({
       <Field
         name="slug"
         label="slug（必須、64 文字以内）"
-        hint="公開 URL に使います。半角の英小文字と数字を、ハイフンで区切ります（例: site-config）"
+        hint="公開 URL に使います。公開中に変えると、URL は直ちに変わります。半角の英小文字と数字を、ハイフンで区切ります（例: site-config）"
         problem={problem("slug")}
       >
         {(props) => (
