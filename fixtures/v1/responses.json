@@ -1,0 +1,52 @@
+{
+  "plain": {
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "body": "{\n  \"b\": 1.0,\n  \"a\": [\n    12345678901234567890,\n    {}\n  ],\n  \"b\": 2\n}"
+  },
+  "enveloped": {
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "body": "{\"slug\":\"enveloped\",\"version\":1,\"updatedAt\":\"2026-12-26T15:52:54.173Z\",\"data\":{\"日本語\":\"値 😀\"}}"
+  },
+  "pretty-enveloped": {
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "body": "{\n  \"slug\": \"pretty-enveloped\",\n  \"version\": 1,\n  \"updatedAt\": \"2026-12-26T15:52:54.177Z\",\n  \"data\": [\n    1,\n    [],\n    null\n  ]\n}"
+  },
+  "draft": {
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "closed": {
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "gone": {
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "revived": {
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "body": "\"初版\""
+  },
+  "before-rename": {
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "after-rename": {
+    "status": 200,
+    "type": "application/json; charset=utf-8",
+    "body": "{\n  \"slug\": \"after-rename\",\n  \"version\": 3,\n  \"updatedAt\": \"2026-12-26T15:52:54.240Z\",\n  \"data\": \"3 版\"\n}"
+  },
+  "nowhere": {
+    "status": 404,
+    "type": "application/json; charset=utf-8",
+    "body": "{\"error\":\"not_found\"}"
+  }
+}
